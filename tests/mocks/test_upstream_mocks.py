@@ -110,7 +110,7 @@ async def test_upstream_sends_valid_payload(upstream_client, fake_faker, mocker)
 
     # Mock DB save to avoid needing a real Postgres in this unit context
     mock_save = mocker.patch(
-        "app.services.loan_service.save_application",
+        "app.routers.process.save_application",
         new=AsyncMock(return_value=None),
     )
 
@@ -170,7 +170,7 @@ async def test_upstream_network_timeout_propagates(upstream_client):
 async def test_mock_save_application_db_failure(asgi_app, fake_faker, mocker):
     """If save_application raises, endpoint returns 500."""
     mocker.patch(
-        "app.services.loan_service.save_application",
+        "app.routers.process.save_application",
         new=AsyncMock(side_effect=Exception("DB connection lost")),
     )
     payload = make_loan_payload(fake_faker)
@@ -192,7 +192,7 @@ async def test_mock_save_application_integrity_error(asgi_app, fake_faker, mocke
     from sqlalchemy.exc import IntegrityError
 
     mocker.patch(
-        "app.services.loan_service.save_application",
+        "app.routers.process.save_application",
         new=AsyncMock(side_effect=IntegrityError("Duplicate", {}, None)),
     )
     payload = make_loan_payload(fake_faker)
@@ -212,7 +212,7 @@ async def test_mock_save_application_integrity_error(asgi_app, fake_faker, mocke
 async def test_fake_upstream_client_configurable_response(fake_faker, asgi_app, mocker):
     """FakeUpstreamClient.submit_to_service with a freshly mocked save."""
     mocker.patch(
-        "app.services.loan_service.save_application",
+        "app.routers.process.save_application",
         new=AsyncMock(return_value=None),
     )
     payload = make_loan_payload(fake_faker)

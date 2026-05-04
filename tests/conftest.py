@@ -4,6 +4,7 @@ Global test fixtures.
 Integration / e2e tests target the running service at http://localhost:8000.
 Chaos tests use FastAPI's ASGI transport to inject dependency overrides.
 """
+import asyncio
 import os
 import uuid
 from typing import Any, Dict, Optional
@@ -14,6 +15,15 @@ import pytest
 import pytest_asyncio
 import redis.asyncio as aioredis
 from faker import Faker
+
+
+@pytest.fixture(scope="session")
+def event_loop():
+    """Session-scoped event loop shared by all async session fixtures."""
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    yield loop
+    loop.close()
 
 # ── Connection settings ───────────────────────────────────────────────────────
 BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")

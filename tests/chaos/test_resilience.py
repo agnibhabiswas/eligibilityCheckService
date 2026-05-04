@@ -72,7 +72,7 @@ async def test_redis_timeout_graceful_degradation(app, fake_faker):
             pass
 
     with (
-        patch("app.services.loan_service.get_latest_application",
+        patch("app.routers.eligibility.get_latest_application",
               new=AsyncMock(return_value=_db_record(username))),
         patch("app.routers.eligibility.get_redis", return_value=_FailingRedis()),
     ):
@@ -103,7 +103,7 @@ async def test_redis_timeout_on_get_falls_through_to_compute(app, fake_faker):
             pass
 
     with (
-        patch("app.services.loan_service.get_latest_application",
+        patch("app.routers.eligibility.get_latest_application",
               new=AsyncMock(return_value=_db_record(username))),
         patch("app.routers.eligibility.get_redis", return_value=_FailingRedisGet()),
     ):
@@ -126,7 +126,7 @@ async def test_postgres_failure_returns_503_or_500(app, fake_faker):
     payload = make_loan_payload(fake_faker)
 
     with patch(
-        "app.services.loan_service.save_application",
+        "app.routers.process.save_application",
         new=AsyncMock(side_effect=Exception("could not connect to server")),
     ):
         async with _client(app) as c:
@@ -161,7 +161,7 @@ async def test_extra_unknown_fields_are_stripped(app, fake_faker):
     payload["another_key"] = 99999
 
     with patch(
-        "app.services.loan_service.save_application",
+        "app.routers.process.save_application",
         new=AsyncMock(return_value=None),
     ):
         async with _client(app) as c:

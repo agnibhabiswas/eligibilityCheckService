@@ -12,8 +12,14 @@ app.include_router(eligibility.router)
 
 @app.get("/health")
 async def health():
-    postgres_ok = await check_postgres_health()
-    redis_ok = await check_redis_health()
+    try:
+        postgres_ok = await check_postgres_health()
+    except Exception:
+        postgres_ok = False
+    try:
+        redis_ok = await check_redis_health()
+    except Exception:
+        redis_ok = False
     return {
         "status": "ok",
         "postgres": "ok" if postgres_ok else "error",

@@ -115,7 +115,7 @@ async def test_redis_setex_called_only_for_cache_miss():
     }
 
     with (
-        patch("app.services.loan_service.get_latest_application", new=AsyncMock(return_value=mock_app_data)),
+        patch("app.routers.eligibility.get_latest_application", new=AsyncMock(return_value=mock_app_data)),
         patch("app.routers.eligibility.get_redis", return_value=_MockRedis()),
     ):
         async with httpx.AsyncClient(
