@@ -1,0 +1,146 @@
+version: "3.9"
+
+# ── Profiles ───────────────────────────────────────────────────────────────────
+# (no profile)   → postgres + redis + app
+# --profile test → adds the pytest runner
+# --profile perf → adds the Locust web UI
+# --profile perf-ci → adds headless Locust for CI
+#
+# Typical commands
+# ─────────────────
+#   docker compose up -d                               # start the stack
+#   docker compose run --rm test                       # run all tests
+#   docker compose run --rm test pytest tests/unit/    # unit tests only
+#   docker compose run --rm test pytest tests/ -m integration
+#   docker compose run --rm test pytest tests/ -m "not performance" --no-cov -q
+#   docker compose --profile perf up -d locust         # Locust UI → http://localhost:8089
+#   docker compose --profile perf-ci run --rm locust-ci
+#   docker compose down -v                             # tear down + remove volumes
+
+services:
+
+  # ── PostgreSQL ───────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: loandb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d loandb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ── Redis ────────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  # ── FastAPI application ───────────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./app:/app/app          # hot-reload app source
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # ── Pytest test runner ────────────────────────────────────────────────────────
+  # docker compose run --rm test                       → full suite
+  # docker compose run --rm test pytest tests/unit/    → override command
+  test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /app
+    command: pytest tests/ -m "not performance" -v
+    volumes:
+      - .:/app                  # mount entire project so test files are live
+    environment:
+      # These point at the Docker-internal service names, not localhost
+      BASE_URL: http://app:8000
+      TEST_DATABASE_URL: postgresql://postgres:postgres@postgres:5432/loandb
+      TEST_REDIS_URL: redis://redis:6379
+      API_KEY: dev-api-key-change-in-prod
+    depends_on:
+      app:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - test
+
+  # ── Locust — interactive web UI ───────────────────────────────────────────────
+  # docker compose --profile perf up -d locust
+  # then open http://localhost:8089
+  locust:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /app
+    command: locust -f locust/locustfile.py --host http://app:8000
+    ports:
+      - "8089:8089"
+    volumes:
+      - ./locust:/app/locust
+    depends_on:
+      app:
+        condition: service_healthy
+    profiles:
+      - perf
+
+  # ── Locust — headless / CI ────────────────────────────────────────────────────
+  # docker compose --profile perf-ci run --rm locust-ci
+  locust-ci:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /app
+    command: >
+      locust -f locust/locustfile.py
+      --host http://app:8000
+      --headless
+      --users 50
+      --spawn-rate 5
+      --run-time 60s
+      --html /app/reports/locust_report.html
+    volumes:
+      - .:/app
+    depends_on:
+      app:
+        condition: service_healthy
+    profiles:
+      - perf-ci
+
+volumes:
+  postgres_data:

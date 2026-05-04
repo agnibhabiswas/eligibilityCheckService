@@ -1,0 +1,197 @@
+================================================================================
+  LOAN ELIGIBILITY FRAMEWORK — DOCKER RUNBOOK
+  Follow each step in order. Do NOT skip steps.
+================================================================================
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 1 — CHECK PREREQUISITES
+────────────────────────────────────────────────────────────────────────────────
+
+Run these commands and confirm each one prints a version number:
+
+  docker --version
+  docker compose version
+  python --version
+
+Required minimums:
+  • Docker        24+
+  • Docker Compose v2 (output should say "Docker Compose version v2.x.x")
+  • Python        3.11+
+
+If any of these fail, install/update before continuing.
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 2 — SET UP ENVIRONMENT FILE
+────────────────────────────────────────────────────────────────────────────────
+
+  cp .env.example .env
+
+Open .env and confirm these values are present (defaults work for local dev):
+
+  DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/loandb
+  REDIS_URL=redis://localhost:6379
+  API_KEY=supersecretkey123
+
+You can leave them as-is for local testing.
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 3 — BUILD AND START THE STACK
+────────────────────────────────────────────────────────────────────────────────
+
+  docker compose up -d --build
+
+This starts 3 containers: postgres, redis, app.
+Wait ~15–20 seconds for healthchecks to pass.
+
+Watch the logs:
+  docker compose logs -f
+
+Press Ctrl+C to stop following logs (containers keep running).
+
+Check all services are up:
+  docker compose ps
+
+All three should show status "running" or "healthy".
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 4 — VERIFY THE SERVICE IS ALIVE
+────────────────────────────────────────────────────────────────────────────────
+
+  curl http://localhost:8000/health
+
+Expected response:
+  {"status":"ok","postgres":"ok","redis":"ok"}
+
+If postgres or redis shows "error", restart the app:
+  docker compose restart app
+
+Then re-run the curl command.
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 5 — SET UP PYTHON TEST ENVIRONMENT
+────────────────────────────────────────────────────────────────────────────────
+
+Create a virtual environment:
+  python -m venv .venv
+
+Activate it:
+  Mac/Linux →  source .venv/bin/activate
+  Windows   →  .venv\Scripts\activate
+
+Install test dependencies:
+  pip install -r requirements-test.txt
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 6 — RUN THE TESTS
+────────────────────────────────────────────────────────────────────────────────
+
+  [ All tests except performance ]
+  pytest tests/ -m "not performance" -v
+
+  [ By category — run individually as needed ]
+  pytest tests/unit/          -v
+  pytest tests/integration/   -v
+  pytest tests/e2e/           -v
+  pytest tests/auth/          -v
+  pytest tests/chaos/         -v
+  pytest tests/scalability/   -v
+  pytest tests/contract/      -v
+
+  [ Single file ]
+  pytest tests/unit/test_eligibility_logic.py -v
+
+  [ By marker ]
+  pytest -m "unit" -v
+  pytest -m "integration and not chaos" -v
+
+  [ With live logs — useful for debugging ]
+  pytest tests/integration/ -v -s --log-cli-level=INFO
+
+  [ With HTML report + coverage ]
+  pytest tests/ -m "not performance" --cov=app --cov-report=html --html=reports/report.html
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 7 — RUN PERFORMANCE TESTS (LOCUST)
+────────────────────────────────────────────────────────────────────────────────
+
+Install Locust (once, inside your venv):
+  pip install locust
+
+  [ Interactive UI — opens browser at http://localhost:8089 ]
+  locust -f locust/locustfile.py --host=http://localhost:8000
+
+  [ Headless spike test ]
+  locust -f locust/scenarios/spike_test.py --headless \
+    --host=http://localhost:8000 \
+    --users=100 --spawn-rate=10 --run-time=60s
+
+  [ Headless soak test ]
+  locust -f locust/scenarios/soak_test.py --headless \
+    --host=http://localhost:8000 \
+    --users=20 --spawn-rate=2 --run-time=300s
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 8 — VIEW TEST REPORTS
+────────────────────────────────────────────────────────────────────────────────
+
+HTML test report:
+  Mac   →  open reports/report.html
+  Linux →  xdg-open reports/report.html
+
+Coverage report:
+  Mac   →  open htmlcov/index.html
+  Linux →  xdg-open htmlcov/index.html
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 9 — DEBUGGING COMMANDS (use as needed)
+────────────────────────────────────────────────────────────────────────────────
+
+  [ Restart only the app container ]
+  docker compose restart app
+
+  [ Tail logs for a specific service ]
+  docker compose logs -f app
+  docker compose logs -f postgres
+  docker compose logs -f redis
+
+  [ Shell into the app container ]
+  docker compose exec app bash
+
+  [ Inspect Postgres data directly ]
+  docker compose exec postgres psql -U postgres -d loandb
+
+  [ Inspect Redis keys directly ]
+  docker compose exec redis redis-cli
+  > KEYS *
+  > GET <username>
+
+  [ Rebuild only the app (without restarting infra) ]
+  docker compose up -d --build app
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 10 — TEAR DOWN
+────────────────────────────────────────────────────────────────────────────────
+
+  [ Full teardown — wipes all data (clean slate for next run) ]
+  docker compose down -v
+
+  [ Stop containers but keep DB data ]
+  docker compose down
+
+NOTE: Use "down -v" before re-running the full test suite to avoid
+      stale data affecting test results.
+
+
+================================================================================
+  END OF RUNBOOK
+================================================================================
